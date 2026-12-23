@@ -24,7 +24,6 @@ import java.util.concurrent.Executors;
  * Hardware: 10.1" WA series (RK3288) LED controller, per "10.1 User Manual LED Control Interface":
  *     echo w 0x04 > /sys/devices/platform/led_con_h/zigbee_reset      (0x04 red, 0x05 blue, 0x06 green, 0x0b 7-colour flashing)
  *     echo w 0x66RRGGBB > /sys/devices/platform/led_con_h/zigbee_reset (custom RGB, each 00-FF)
- * Writing to /sys needs root, so (like the vendor demo) the command is sent to "su".
  */
 public class LedBridge {
     private static final String TAG = "CareSignLed";
@@ -88,19 +87,30 @@ public class LedBridge {
         }
     }
 
-    /** Same approach as the vendor demo: open "su", write the command, exit. */
+    /** Direct sh first (node is world-writable), then su via stdin without -c. */
     private void runSu(String command) {
+        try {
+            Process pDirect = new ProcessBuilder("sh", "-c", command)
+                    .redirectErrorStream(true)
+                    .start();
+            int codeDirect = pDirect.waitFor();
+            Log.d(TAG, "direct sh exit=" + codeDirect + " cmd=" + command);
+            if (codeDirect == 0) return;
+        } catch (Exception e) {
+            Log.w(TAG, "direct sh failed: " + command, e);
+        }
+
         Process process = null;
         DataOutputStream os = null;
         try {
             process = Runtime.getRuntime().exec("su");
             os = new DataOutputStream(process.getOutputStream());
-            os.writeBytes(command + "\n");
-            os.writeBytes("exit\n");
+            os.writeBytes(command + "\nexit\n");
             os.flush();
-            process.waitFor();
+            int codeSu = process.waitFor();
+            Log.d(TAG, "su stdin exit=" + codeSu + " cmd=" + command);
         } catch (Exception e) {
-            Log.e(TAG, "LED write failed (is the device rooted / does su exist?): " + command, e);
+            Log.e(TAG, "LED write failed: " + command, e);
         } finally {
             try { if (os != null) os.close(); } catch (Exception ignored) { }
             if (process != null) process.destroy();
