@@ -1,4 +1,4 @@
-﻿name: Build CareSign APK
+name: Build CareSign APK
 
 on:
   workflow_dispatch:
